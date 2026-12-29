@@ -1,0 +1,121 @@
+.notif-wrap {
+  position: relative;
+}
+
+.notif-trigger {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  border: 1px solid #d9d6cd;
+  background: #ffffff;
+  color: #1d3553;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.notif-trigger:hover {
+  border-color: #d78c39;
+  color: #bd792d;
+}
+
+.notif-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #d78c39;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+}
+
+.notif-dropdown {
+  position: absolute;
+  top: 46px;
+  right: 0;
+  width: min(350px, calc(100vw - 32px));
+  max-height: 410px;
+  background: #ffffff;
+  border: 1px solid #e2ddd2;
+  border-radius: 14px;
+  box-shadow: 0 20px 48px rgba(16, 30, 49, 0.16);
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.notif-head {
+  padding: 13px 16px;
+  border-bottom: 1px solid #ece8de;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.notif-head strong {
+  font-size: 14px;
+  color: #1d3553;
+}
+
+.notif-readall-btn {
+  border: none;
+  background: transparent;
+  color: #bd792d;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.notif-list {
+  overflow-y: auto;
+  display: grid;
+}
+
+.notif-item {
+  padding: 12px 16px;
+  border-bottom: 1px solid #f2eee6;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  background: #ffffff;
+  border-left: 3px solid transparent;
+  cursor: pointer;
+}
+
+.notif-item.unread {
+  background: #fcf7ee;
+  border-left-color: #d78c39;
+}
+
+.notif-item strong {
+  font-size: 13px;
+  color: #1d3553;
+}
+
+.notif-item p {
+  font-size: 12.5px;
+  color: #546478;
+  line-height: 1.45;
+}
+
+.notif-item span {
+  font-size: 11px;
+  color: #84909e;
+}
+
+.notif-empty {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: #84909e;
+}

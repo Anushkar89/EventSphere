@@ -1,0 +1,12 @@
+node_modules
+dist
+dist-ssr
+build
+.env
+.env.*
+!.env.example
+backend/uploads/
+*.pem
+*.key
+*.log
+.DS_Store
