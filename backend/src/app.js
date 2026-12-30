@@ -19,6 +19,7 @@ app.use(
   cors({
     origin: env.corsOrigins,
     credentials: true,
+    exposedHeaders: ["Content-Disposition"],
   })
 );
 app.use(express.json({ limit: "16kb" }));
