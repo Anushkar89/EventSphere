@@ -14,12 +14,14 @@ Full-stack Event Registration and Management Platform built with **React + Vite*
 
 ## Local Setup
 
-### 1. Database (PostgreSQL 13+)
-Create a database named `eventsphere`, then run:
+### 1. Database (PostgreSQL 13+ / Supabase)
+For a local PostgreSQL database named `eventsphere`, run:
 ```bash
 psql -U postgres -d eventsphere -f backend/src/database/schema.sql
 ```
-Incremental migrations are stored in `backend/src/database/migrations/` (each with `.down.sql` where applicable):
+For a fresh **Supabase** PostgreSQL project, execute `backend/src/database/supabase_setup.sql` once in the Supabase SQL Editor. It consolidates `schema.sql` and migrations `001`–`004` and enables Row Level Security (RLS) on all 8 tables. Do not run migrations `001`–`004` separately on a fresh Supabase database.
+
+Incremental migrations for existing local databases are stored in `backend/src/database/migrations/` (each with `.down.sql` where applicable):
 - `001_add_event_location_and_poster.sql`
 - `002_add_pass_token_ciphertext.sql`
 - `003_create_event_volunteers.sql`
@@ -48,10 +50,12 @@ npm run dev
 In development, Vite proxies `/api` to `http://localhost:5000`. Leave `VITE_API_URL` blank locally.
 
 ## Provisioning the First Admin Account
-Public registration intentionally blocks `ADMIN`. Promote an existing registered user via PostgreSQL:
-```sql
-UPDATE users SET role = 'ADMIN' WHERE LOWER(email) = 'admin@example.com';
+Public registration intentionally blocks `ADMIN`. Provision or promote an admin securely using the included script (pass values through environment variables, never hardcoded in source control):
+```bash
+cd backend
+ADMIN_FULL_NAME="Admin Name" ADMIN_EMAIL="admin@example.com" ADMIN_PASSWORD="<12+ char password>" npm run create-admin
 ```
+To promote an existing registered account to `ADMIN`, re-run with `-- --promote`.
 
 ## API Summary
 - **Health:** `GET /api/health`
@@ -66,9 +70,9 @@ UPDATE users SET role = 'ADMIN' WHERE LOWER(email) = 'admin@example.com';
 ## Deployment Guide
 
 ### Backend (Render)
-Use the included `render.yaml` Blueprint. Set `DATABASE_URL` (with `PGSSL=true`), `CORS_ORIGIN` (your Vercel URL), `APP_BASE_URL`, and optional `SMTP_*` variables. Run `schema.sql` against the production PostgreSQL database before first traffic.
+Use the included `render.yaml` Blueprint. Set `DATABASE_URL` (with `PGSSL=true`), `CORS_ORIGIN` (your Vercel URL), `APP_BASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET` (default: `event-posters`), and optional `SMTP_*` variables. Execute `backend/src/database/supabase_setup.sql` in Supabase SQL Editor and create a public Supabase Storage bucket named `event-posters` before accepting uploads.
 
-**Storage Note:** Local poster uploads are written to `backend/uploads/posters` (or `UPLOADS_DIR`). On ephemeral containers like Render free tier, attach a persistent disk at `UPLOADS_DIR` or switch `uploadService.js` to S3/Cloudinary/R2 for durable media storage.
+**Storage Note:** When `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are configured, event posters are stored persistently in Supabase Storage and served via HTTPS public URLs. Otherwise, uploads fall back to local disk under `backend/uploads/posters` (or `UPLOADS_DIR`).
 
 ### Frontend (Vercel)
 Deploy `frontend/` with the included `vercel.json` (SPA rewrites + security headers). Set `VITE_API_URL=https://<your-render-service>.onrender.com/api`.

@@ -12,7 +12,33 @@ const ALLOWED_MIME_TYPES = new Map([
   ["image/webp", ".webp"],
   ["image/gif", ".gif"],
 ]);
+const SUPABASE_KEY_PREFIX = "supabase:";
 const SAFE_FILENAME_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|gif)$/i;
+
+const isSupabaseStorageConfigured = () =>
+  Boolean(env.supabaseUrl && env.supabaseServiceRoleKey && env.supabaseStorageBucket);
+
+const getStorageStatus = () => ({
+  provider: isSupabaseStorageConfigured() ? "supabase" : "local",
+  bucket: isSupabaseStorageConfigured() ? env.supabaseStorageBucket : null,
+});
+
+const buildSupabaseObjectUrl = (filename) =>
+  `${env.supabaseUrl}/storage/v1/object/${encodeURIComponent(env.supabaseStorageBucket)}/${encodeURIComponent(filename)}`;
+
+const buildSupabasePublicUrl = (filename) =>
+  `${env.supabaseUrl}/storage/v1/object/public/${encodeURIComponent(env.supabaseStorageBucket)}/${encodeURIComponent(filename)}`;
+
+const getSupabaseHeaders = (extraHeaders = {}) => {
+  const headers = {
+    apikey: env.supabaseServiceRoleKey,
+    ...extraHeaders,
+  };
+  if (!env.supabaseServiceRoleKey.startsWith("sb_secret_")) {
+    headers.Authorization = `Bearer ${env.supabaseServiceRoleKey}`;
+  }
+  return headers;
+};
 
 const getPostersDir = () => {
   const baseDir = env.uploadsDir
@@ -91,7 +117,7 @@ const handlePosterUpload = (req, res, next) => {
   });
 };
 
-const savePosterFile = (file) => {
+const savePosterFile = async (file) => {
   if (!file || !file.buffer) {
     throw createHttpError(400, "Please attach an image file in the poster field.");
   }
@@ -103,6 +129,32 @@ const savePosterFile = (file) => {
     );
   }
   const filename = `${crypto.randomUUID()}${detected.ext}`;
+
+  if (isSupabaseStorageConfigured()) {
+    let response;
+    try {
+      response = await fetch(buildSupabaseObjectUrl(filename), {
+        method: "POST",
+        headers: getSupabaseHeaders({
+          "Content-Type": detected.mime,
+          "x-upsert": "true",
+        }),
+        body: file.buffer,
+      });
+    } catch {
+      throw createHttpError(502, "Unable to reach poster storage service.");
+    }
+
+    if (!response.ok) {
+      throw createHttpError(502, "Failed to upload poster to cloud storage.");
+    }
+
+    return {
+      storageKey: `${SUPABASE_KEY_PREFIX}${filename}`,
+      posterUrl: buildSupabasePublicUrl(filename),
+    };
+  }
+
   const fullPath = path.join(getPostersDir(), filename);
   fs.writeFileSync(fullPath, file.buffer);
   return {
@@ -111,8 +163,28 @@ const savePosterFile = (file) => {
   };
 };
 
-const deletePosterFile = (storageKey) => {
-  if (!storageKey || !SAFE_FILENAME_REGEX.test(storageKey)) {
+const deletePosterFile = async (storageKey) => {
+  if (!storageKey || typeof storageKey !== "string") {
+    return;
+  }
+
+  if (storageKey.startsWith(SUPABASE_KEY_PREFIX)) {
+    const filename = storageKey.slice(SUPABASE_KEY_PREFIX.length);
+    if (!SAFE_FILENAME_REGEX.test(filename) || !isSupabaseStorageConfigured()) {
+      return;
+    }
+    try {
+      await fetch(buildSupabaseObjectUrl(filename), {
+        method: "DELETE",
+        headers: getSupabaseHeaders(),
+      });
+    } catch {
+      return;
+    }
+    return;
+  }
+
+  if (!SAFE_FILENAME_REGEX.test(storageKey)) {
     return;
   }
   try {
@@ -150,4 +222,6 @@ export {
   savePosterFile,
   deletePosterFile,
   resolvePosterPath,
+  isSupabaseStorageConfigured,
+  getStorageStatus,
 };

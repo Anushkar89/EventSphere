@@ -11,12 +11,20 @@ const hasDiscretePgConfig = Boolean(
 const isDatabaseConfigured = hasDatabaseUrl || hasDiscretePgConfig;
 
 const buildPoolConfig = () => {
-  const ssl = env.pgSsl ? { rejectUnauthorized: false } : false;
+  const shouldUseSsl =
+    env.pgSsl ||
+    env.databaseUrl.includes("sslmode=require") ||
+    env.databaseUrl.includes(".supabase.") ||
+    env.pgHost.includes(".supabase.");
+  const ssl = shouldUseSsl ? { rejectUnauthorized: false } : false;
 
   if (hasDatabaseUrl) {
     return {
       connectionString: env.databaseUrl,
       ssl,
+      max: 10,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 10000,
     };
   }
 
@@ -27,6 +35,9 @@ const buildPoolConfig = () => {
     user: env.pgUser,
     password: env.pgPassword,
     ssl,
+    max: 10,
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 10000,
   };
 };
 

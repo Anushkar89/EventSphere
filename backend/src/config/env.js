@@ -8,7 +8,7 @@ const parseOrigins = (value) => {
   }
   return value
     .split(",")
-    .map((origin) => origin.trim())
+    .map((origin) => origin.trim().replace(/\/$/, ""))
     .filter(Boolean);
 };
 
@@ -35,6 +35,11 @@ const env = {
   smtpPass: process.env.SMTP_PASS || "",
   smtpFrom: process.env.SMTP_FROM || "",
   uploadsDir: process.env.UPLOADS_DIR || "",
+  supabaseUrl: (process.env.SUPABASE_URL || "").trim().replace(/\/$/, ""),
+  supabaseServiceRoleKey: (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim(),
+  supabaseStorageBucket:
+    (process.env.SUPABASE_STORAGE_BUCKET || "event-posters").trim() ||
+    "event-posters",
 };
 
 export default env;

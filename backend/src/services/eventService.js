@@ -632,7 +632,7 @@ const updateEvent = async (eventId, input = {}, user) => {
   );
 
   if (shouldClearStorageKey) {
-    deletePosterFile(existing.poster_storage_key);
+    await deletePosterFile(existing.poster_storage_key);
   }
 
   await recordAuditLog({
@@ -665,14 +665,19 @@ const uploadEventPoster = async (eventId, file, user) => {
   }
   assertManagePermission(existing, user);
 
-  const saved = savePosterFile(file);
-  await db.query(
-    "UPDATE events SET poster_url = $1, poster_storage_key = $2 WHERE id = $3",
-    [saved.posterUrl, saved.storageKey, eventId]
-  );
+  const saved = await savePosterFile(file);
+  try {
+    await db.query(
+      "UPDATE events SET poster_url = $1, poster_storage_key = $2 WHERE id = $3",
+      [saved.posterUrl, saved.storageKey, eventId]
+    );
+  } catch (error) {
+    await deletePosterFile(saved.storageKey);
+    throw error;
+  }
 
   if (existing.poster_storage_key) {
-    deletePosterFile(existing.poster_storage_key);
+    await deletePosterFile(existing.poster_storage_key);
   }
 
   await recordAuditLog({
@@ -700,7 +705,7 @@ const removeEventPoster = async (eventId, user) => {
     [eventId]
   );
   if (existing.poster_storage_key) {
-    deletePosterFile(existing.poster_storage_key);
+    await deletePosterFile(existing.poster_storage_key);
   }
 
   await recordAuditLog({
@@ -835,7 +840,7 @@ const deleteEvent = async (eventId, user) => {
 
   await db.query("DELETE FROM events WHERE id = $1", [eventId]);
   if (existing.poster_storage_key) {
-    deletePosterFile(existing.poster_storage_key);
+    await deletePosterFile(existing.poster_storage_key);
   }
 
   await recordAuditLog({
