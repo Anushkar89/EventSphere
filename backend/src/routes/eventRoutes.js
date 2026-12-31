@@ -4,6 +4,7 @@ import {
   exportAttendanceCsv,
   exportAttendancePdf,
   getEventAttendance,
+  listAvailableVolunteers,
   listVolunteers,
   removeVolunteer,
 } from "../controllers/attendanceController.js";
@@ -71,6 +72,12 @@ router.get(
   authenticate,
   authorizeRoles("ORGANIZER", "ADMIN"),
   getEventAttendance
+);
+router.get(
+  "/:id/volunteers/available",
+  authenticate,
+  authorizeRoles("ORGANIZER", "ADMIN"),
+  listAvailableVolunteers
 );
 router.get(
   "/:id/volunteers",

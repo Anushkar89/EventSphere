@@ -10,29 +10,25 @@ import {
   QrCode,
   RefreshCw,
   Search,
-  Trash2,
-  UserPlus,
   Users,
   X,
 } from "lucide-react";
 import {
-  assignVolunteerRequest,
   ATTENDANCE_SORT_OPTIONS,
   ATTENDANCE_STATUS_LABELS,
   CHECK_IN_METHOD_LABELS,
   downloadAttendanceCsv,
   downloadAttendancePdf,
   fetchEventAttendance,
-  fetchEventVolunteers,
   getAttendanceErrorMessage,
-  removeVolunteerRequest,
 } from "../services/attendanceService";
 import { formatDateTime, STATUS_LABELS } from "../services/eventService";
+import ManageVolunteersPanel from "./ManageVolunteersPanel";
 import ManualVerification from "./ManualVerification";
 import QrScanner from "./QrScanner";
 import "./EventAttendancePanel.css";
 
-function EventAttendancePanel({ eventItem, onBack }) {
+function EventAttendancePanel({ eventItem, onBack, onVolunteersChanged = null }) {
   const [subTab, setSubTab] = useState("attendance");
   const [report, setReport] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -42,12 +38,6 @@ function EventAttendancePanel({ eventItem, onBack }) {
   const [statusFilter, setStatusFilter] = useState("");
   const [sort, setSort] = useState("checked_in_desc");
   const [reloadCounter, setReloadCounter] = useState(0);
-
-  const [volunteers, setVolunteers] = useState([]);
-  const [volLoading, setVolLoading] = useState(false);
-  const [volEmail, setVolEmail] = useState("");
-  const [volBusy, setVolBusy] = useState(false);
-  const [volReloadCounter, setVolReloadCounter] = useState(0);
 
   const [exporting, setExporting] = useState("");
   const [feedback, setFeedback] = useState(null);
@@ -88,42 +78,6 @@ function EventAttendancePanel({ eventItem, onBack }) {
     };
   }, [eventItem.id, sort, statusFilter, activeSearch, reloadCounter]);
 
-  useEffect(() => {
-    if (subTab !== "volunteers") {
-      return;
-    }
-
-    let active = true;
-
-    const loadVolunteers = async () => {
-      setVolLoading(true);
-      try {
-        const list = await fetchEventVolunteers(eventItem.id);
-        if (active) {
-          setVolunteers(list);
-        }
-      } catch (err) {
-        const message = await getAttendanceErrorMessage(
-          err,
-          "Unable to load assigned volunteers."
-        );
-        if (active) {
-          setFeedback({ type: "error", message });
-        }
-      } finally {
-        if (active) {
-          setVolLoading(false);
-        }
-      }
-    };
-
-    loadVolunteers();
-
-    return () => {
-      active = false;
-    };
-  }, [eventItem.id, subTab, volReloadCounter]);
-
   const handleCheckInSuccess = useCallback(() => {
     setReloadCounter((prev) => prev + 1);
   }, []);
@@ -147,56 +101,6 @@ function EventAttendancePanel({ eventItem, onBack }) {
       setFeedback({ type: "error", message });
     } finally {
       setExporting("");
-    }
-  };
-
-  const handleAssignVolunteer = async (event) => {
-    event.preventDefault();
-    const trimmed = volEmail.trim();
-    if (!trimmed) {
-      setFeedback({ type: "error", message: "Please enter a volunteer email." });
-      return;
-    }
-
-    setVolBusy(true);
-    setFeedback(null);
-    try {
-      const result = await assignVolunteerRequest(eventItem.id, trimmed);
-      setVolEmail("");
-      setFeedback({
-        type: "success",
-        message: result.message || "Volunteer assigned successfully.",
-      });
-      setVolReloadCounter((prev) => prev + 1);
-    } catch (err) {
-      const message = await getAttendanceErrorMessage(
-        err,
-        "Unable to assign volunteer."
-      );
-      setFeedback({ type: "error", message });
-    } finally {
-      setVolBusy(false);
-    }
-  };
-
-  const handleRemoveVolunteer = async (volunteerId) => {
-    setVolBusy(true);
-    setFeedback(null);
-    try {
-      const result = await removeVolunteerRequest(eventItem.id, volunteerId);
-      setFeedback({
-        type: "success",
-        message: result.message || "Volunteer removed.",
-      });
-      setVolReloadCounter((prev) => prev + 1);
-    } catch (err) {
-      const message = await getAttendanceErrorMessage(
-        err,
-        "Unable to remove volunteer."
-      );
-      setFeedback({ type: "error", message });
-    } finally {
-      setVolBusy(false);
     }
   };
 
@@ -483,63 +387,12 @@ function EventAttendancePanel({ eventItem, onBack }) {
       )}
 
       {subTab === "volunteers" && (
-        <>
-          <form className="att-vol-form" onSubmit={handleAssignVolunteer}>
-            <input
-              type="email"
-              className="att-input"
-              placeholder="Enter registered VOLUNTEER email address..."
-              aria-label="Volunteer email address"
-              value={volEmail}
-              onChange={(e) => setVolEmail(e.target.value)}
-            />
-            <button
-              type="submit"
-              className="att-btn att-btn-primary"
-              disabled={volBusy}
-            >
-              <UserPlus size={15} />
-              {volBusy ? "Assigning..." : "Assign Volunteer"}
-            </button>
-          </form>
-
-          {volLoading && (
-            <div className="att-empty">Loading assigned volunteers...</div>
-          )}
-
-          {!volLoading && volunteers.length === 0 && (
-            <div className="att-empty">
-              <Users size={26} color="#d78c39" />
-              <span>
-                No check-in volunteers are assigned to this event yet.
-              </span>
-            </div>
-          )}
-
-          {!volLoading && volunteers.length > 0 && (
-            <div className="att-vol-list">
-              {volunteers.map((vol) => (
-                <div key={vol.id} className="att-vol-card">
-                  <div>
-                    <strong>{vol.fullName}</strong>
-                    <span>
-                      {vol.email} · Assigned {formatDateTime(vol.assignedAt)}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className="att-btn att-btn-danger"
-                    disabled={volBusy}
-                    onClick={() => handleRemoveVolunteer(vol.volunteerId)}
-                  >
-                    <Trash2 size={14} />
-                    Remove
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </>
+        <ManageVolunteersPanel
+          events={[eventItem]}
+          selectedEventId={eventItem.id}
+          onVolunteersChanged={onVolunteersChanged}
+          embedded
+        />
       )}
     </section>
   );

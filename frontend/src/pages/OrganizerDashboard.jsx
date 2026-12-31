@@ -18,12 +18,14 @@ import {
   Search,
   Settings,
   Trash2,
+  UserCheck,
   Users,
   X,
 } from "lucide-react";
 import EventAttendancePanel from "../components/EventAttendancePanel";
 import EventCard from "../components/EventCard";
 import EventForm from "../components/EventForm";
+import ManageVolunteersPanel from "../components/ManageVolunteersPanel";
 import NotificationBell from "../components/NotificationBell";
 import OrganizerAnalyticsPanel from "../components/OrganizerAnalyticsPanel";
 import ProfileSettingsPanel from "../components/ProfileSettingsPanel";
@@ -72,6 +74,8 @@ function OrganizerDashboard() {
   const [selectedEventForRegs, setSelectedEventForRegs] = useState(null);
   const [selectedEventForAttendance, setSelectedEventForAttendance] =
     useState(null);
+  const [selectedEventIdForVolunteers, setSelectedEventIdForVolunteers] =
+    useState("");
   const [regData, setRegData] = useState(null);
   const [regLoading, setRegLoading] = useState(false);
   const [regError, setRegError] = useState("");
@@ -222,6 +226,13 @@ function OrganizerDashboard() {
     setFeedback(null);
     setPendingAction(null);
     setActiveTab("attendance");
+  };
+
+  const handleOpenVolunteers = (eventItem) => {
+    setSelectedEventIdForVolunteers(eventItem?.id || "");
+    setFeedback(null);
+    setPendingAction(null);
+    setActiveTab("volunteers");
   };
 
   const handleFormSubmit = async (payload) => {
@@ -418,6 +429,19 @@ function OrganizerDashboard() {
             )}
             <button
               type="button"
+              className={`organizer-tab${activeTab === "volunteers" ? " active" : ""}`}
+              onClick={() => {
+                if (!selectedEventIdForVolunteers && events[0]?.id) {
+                  setSelectedEventIdForVolunteers(events[0].id);
+                }
+                setActiveTab("volunteers");
+              }}
+            >
+              <UserCheck size={16} />
+              Manage Volunteers
+            </button>
+            <button
+              type="button"
               className={`organizer-tab${activeTab === "analytics" ? " active" : ""}`}
               onClick={() => setActiveTab("analytics")}
             >
@@ -466,6 +490,14 @@ function OrganizerDashboard() {
               }}
               isSubmitting={isSubmittingForm}
             />
+          ) : activeTab === "volunteers" ? (
+            <ManageVolunteersPanel
+              events={events}
+              selectedEventId={selectedEventIdForVolunteers}
+              onSelectEvent={setSelectedEventIdForVolunteers}
+              onBack={() => setActiveTab("manage")}
+              onVolunteersChanged={refreshEvents}
+            />
           ) : activeTab === "analytics" ? (
             <OrganizerAnalyticsPanel scope={scope} />
           ) : activeTab === "profile" ? (
@@ -475,6 +507,7 @@ function OrganizerDashboard() {
               key={selectedEventForAttendance.id}
               eventItem={selectedEventForAttendance}
               onBack={() => setActiveTab("manage")}
+              onVolunteersChanged={refreshEvents}
             />
           ) : activeTab === "registrations" && selectedEventForRegs ? (
             <section className="organizer-regs-panel">
@@ -753,6 +786,19 @@ function OrganizerDashboard() {
                               >
                                 <ClipboardCheck size={13} />
                                 Attendance
+                              </button>
+
+                              <button
+                                type="button"
+                                className="organizer-action-btn"
+                                disabled={isBusy}
+                                onClick={() => handleOpenVolunteers(eventItem)}
+                              >
+                                <UserCheck size={13} />
+                                Volunteers
+                                {eventItem.volunteerCount > 0
+                                  ? ` (${eventItem.volunteerCount})`
+                                  : ""}
                               </button>
 
                               {canEdit && (

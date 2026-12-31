@@ -178,6 +178,21 @@ function VolunteerDashboard() {
             <Settings size={15} />
             Profile & Password
           </button>
+          {section === "checkin" && (
+            <button
+              type="button"
+              className="volunteer-refresh-btn"
+              style={{ marginLeft: "auto" }}
+              disabled={isLoadingEvents}
+              onClick={() => {
+                setReloadCounter((prev) => prev + 1);
+                setRecentCounter((prev) => prev + 1);
+              }}
+            >
+              <RefreshCw size={14} />
+              Refresh Assigned Events
+            </button>
+          )}
         </div>
 
         {section === "profile" && (

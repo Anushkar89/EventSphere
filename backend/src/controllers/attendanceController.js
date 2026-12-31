@@ -7,11 +7,14 @@ import {
   getAssignedEventsForVolunteer,
   getEventAttendanceReport,
   getRecentCheckIns,
+  listAvailableVolunteersForEvent,
   listEventVolunteers,
   lookupRegistrationForCheckIn,
   removeVolunteerFromEvent,
 } from "../services/attendanceService.js";
 import { recordAuditLog } from "../services/auditService.js";
+import { sendEmail } from "../services/emailService.js";
+import { createNotification } from "../services/notificationService.js";
 
 const listAssignedEvents = async (req, res, next) => {
   try {
@@ -31,6 +34,19 @@ const listVolunteers = async (req, res, next) => {
   }
 };
 
+const listAvailableVolunteers = async (req, res, next) => {
+  try {
+    const volunteers = await listAvailableVolunteersForEvent(
+      req.params.id,
+      req.query,
+      req.user
+    );
+    res.status(200).json({ volunteers });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const assignVolunteer = async (req, res, next) => {
   try {
     const assignment = await assignVolunteerToEvent(
@@ -38,15 +54,56 @@ const assignVolunteer = async (req, res, next) => {
       req.body,
       req.user
     );
+    if (assignment.accountCreated) {
+      await recordAuditLog({
+        actorId: req.user.id,
+        action: "VOLUNTEER_ACCOUNT_CREATED",
+        entityType: "USER",
+        entityId: assignment.volunteerId,
+        details: {
+          email: assignment.email,
+          eventId: req.params.id,
+          requiresPasswordSetup: assignment.requiresPasswordSetup,
+        },
+      });
+    }
     await recordAuditLog({
       actorId: req.user.id,
       action: "VOLUNTEER_ASSIGNED",
       entityType: "EVENT",
       entityId: req.params.id,
-      details: { volunteerId: assignment.volunteerId, email: assignment.email },
+      details: {
+        volunteerId: assignment.volunteerId,
+        email: assignment.email,
+        accountCreated: assignment.accountCreated,
+      },
     });
+    await createNotification({
+      userId: assignment.volunteerId,
+      type: "VOLUNTEER_ASSIGNED",
+      title: "Assigned as Event Volunteer",
+      message: `You have been assigned as a check-in volunteer for "${assignment.eventTitle}". Open your Check-in Workspace to verify passes.`,
+      relatedEventId: req.params.id,
+    });
+    sendEmail({
+      to: assignment.email,
+      subject: `Volunteer Assignment: ${assignment.eventTitle}`,
+      heading: "You have been assigned to an event",
+      lines: [
+        `Hello ${assignment.fullName},`,
+        `${req.user.fullName} has assigned you as a check-in volunteer for ${assignment.eventTitle}.`,
+        "Sign in to EventSphere and open your Check-in Workspace to view this event.",
+      ],
+    }).catch(() => {});
+
+    const message = assignment.accountCreated
+      ? assignment.requiresPasswordSetup
+        ? "Volunteer account created and assigned. Because no initial password was set, an administrator must assign a password before the volunteer can sign in."
+        : "New volunteer account created and assigned to event successfully."
+      : "Volunteer assigned to event successfully.";
+
     res.status(201).json({
-      message: "Volunteer assigned to event successfully.",
+      message,
       assignment,
     });
   } catch (error) {
@@ -67,6 +124,13 @@ const removeVolunteer = async (req, res, next) => {
       entityType: "EVENT",
       entityId: req.params.id,
       details: { volunteerId: req.params.volunteerId },
+    });
+    await createNotification({
+      userId: req.params.volunteerId,
+      type: "VOLUNTEER_REMOVED",
+      title: "Volunteer Assignment Removed",
+      message: `You are no longer assigned as a check-in volunteer for "${removed.eventTitle}".`,
+      relatedEventId: req.params.id,
     });
     res.status(200).json({
       message: "Volunteer removed from event.",
@@ -159,6 +223,7 @@ const exportAttendancePdf = async (req, res, next) => {
 export {
   listAssignedEvents,
   listVolunteers,
+  listAvailableVolunteers,
   assignVolunteer,
   removeVolunteer,
   checkInQr,

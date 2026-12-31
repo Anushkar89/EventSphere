@@ -61,8 +61,16 @@ const fetchEventVolunteers = async (eventId) => {
   return response.data.volunteers || [];
 };
 
-const assignVolunteerRequest = async (eventId, email) => {
-  const response = await api.post(`/events/${eventId}/volunteers`, { email });
+const fetchAvailableVolunteers = async (eventId, params = {}) => {
+  const response = await api.get(`/events/${eventId}/volunteers/available`, {
+    params,
+  });
+  return response.data.volunteers || [];
+};
+
+const assignVolunteerRequest = async (eventId, payload) => {
+  const body = typeof payload === "string" ? { email: payload } : payload;
+  const response = await api.post(`/events/${eventId}/volunteers`, body);
   return response.data;
 };
 
@@ -148,6 +156,7 @@ export {
   fetchRecentCheckIns,
   fetchEventAttendance,
   fetchEventVolunteers,
+  fetchAvailableVolunteers,
   assignVolunteerRequest,
   removeVolunteerRequest,
   downloadAttendanceCsv,

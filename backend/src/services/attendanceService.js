@@ -1,6 +1,8 @@
+import bcrypt from "bcrypt";
 import crypto from "node:crypto";
 import PDFDocument from "pdfkit";
 import { pool } from "../config/database.js";
+import env from "../config/env.js";
 import { createHttpError } from "../middleware/errorHandler.js";
 import { hashToken, safeHexEqual } from "./passService.js";
 
@@ -210,6 +212,65 @@ const listEventVolunteers = async (eventId, user) => {
   }));
 };
 
+const getSaltRounds = () => {
+  const parsed = env.bcryptSaltRounds;
+  if (Number.isInteger(parsed) && parsed >= 10 && parsed <= 14) {
+    return parsed;
+  }
+  return 12;
+};
+
+const listAvailableVolunteersForEvent = async (eventId, query = {}, user) => {
+  const db = requirePool();
+  assertValidUuid(eventId, "event ID");
+
+  const eventRow = await fetchEventCore(db, eventId);
+  if (!eventRow) {
+    throw createHttpError(404, "Event not found.");
+  }
+  assertEventManagePermission(eventRow, user);
+
+  const search = typeof query?.search === "string" ? query.search.trim() : "";
+  const rawLimit = Number.parseInt(String(query?.limit || "50"), 10);
+  const limit = Number.isInteger(rawLimit)
+    ? Math.min(Math.max(rawLimit, 1), 100)
+    : 50;
+
+  const params = [eventId];
+  const conditions = [
+    "u.role = 'VOLUNTEER'",
+    "u.is_active = TRUE",
+    `NOT EXISTS (
+       SELECT 1
+       FROM event_volunteers ev
+       WHERE ev.event_id = $1 AND ev.volunteer_id = u.id
+     )`,
+  ];
+
+  if (search) {
+    params.push(`%${search}%`);
+    const idx = params.length;
+    conditions.push(`(u.full_name ILIKE $${idx} OR u.email ILIKE $${idx})`);
+  }
+
+  params.push(limit);
+  const result = await db.query(
+    `SELECT u.id, u.full_name, u.email, u.created_at
+     FROM users u
+     WHERE ${conditions.join(" AND ")}
+     ORDER BY LOWER(u.full_name) ASC, LOWER(u.email) ASC
+     LIMIT $${params.length}`,
+    params
+  );
+
+  return result.rows.map((row) => ({
+    id: row.id,
+    fullName: row.full_name,
+    email: row.email,
+    createdAt: row.created_at,
+  }));
+};
+
 const assignVolunteerToEvent = async (eventId, input = {}, user) => {
   const db = requirePool();
   assertValidUuid(eventId, "event ID");
@@ -220,56 +281,145 @@ const assignVolunteerToEvent = async (eventId, input = {}, user) => {
   }
   assertEventManagePermission(eventRow, user);
 
-  const rawEmail = typeof input?.email === "string" ? input.email.trim().toLowerCase() : "";
-  if (!rawEmail || !EMAIL_REGEX.test(rawEmail)) {
-    throw createHttpError(400, "Please provide a valid volunteer email address.");
-  }
+  const rawVolunteerId =
+    typeof input?.volunteerId === "string" ? input.volunteerId.trim() : "";
+  const rawEmail =
+    typeof input?.email === "string" ? input.email.trim().toLowerCase() : "";
+  const rawFullName =
+    typeof input?.fullName === "string" ? input.fullName.trim() : "";
+  const rawPassword =
+    typeof input?.password === "string" ? input.password : "";
 
-  const volResult = await db.query(
-    `SELECT id, full_name, email, role, is_active
-     FROM users
-     WHERE LOWER(email) = $1`,
-    [rawEmail]
-  );
-
-  if (volResult.rowCount === 0) {
-    throw createHttpError(
-      404,
-      "No EventSphere account was found with that email address."
-    );
-  }
-
-  const volUser = volResult.rows[0];
-  if (volUser.role !== "VOLUNTEER") {
+  if (!rawVolunteerId && (!rawEmail || !EMAIL_REGEX.test(rawEmail))) {
     throw createHttpError(
       400,
-      "Only accounts with the VOLUNTEER role can be assigned to check-in."
+      "Please select a registered volunteer or provide a valid email address."
     );
   }
-
-  if (!volUser.is_active) {
-    throw createHttpError(409, "This volunteer account is deactivated.");
+  if (rawEmail && rawEmail.length > 255) {
+    throw createHttpError(400, "Email address must not exceed 255 characters.");
+  }
+  if (rawVolunteerId) {
+    assertValidUuid(rawVolunteerId, "volunteer ID");
   }
 
+  const client = await db.connect();
   try {
-    const inserted = await db.query(
+    await client.query("BEGIN");
+
+    let volUser = null;
+    let accountCreated = false;
+    let requiresPasswordSetup = false;
+
+    if (rawVolunteerId) {
+      const volResult = await client.query(
+        `SELECT id, full_name, email, role, is_active
+         FROM users
+         WHERE id = $1`,
+        [rawVolunteerId]
+      );
+      if (volResult.rowCount === 0) {
+        throw createHttpError(404, "Selected volunteer account was not found.");
+      }
+      volUser = volResult.rows[0];
+    } else {
+      const volResult = await client.query(
+        `SELECT id, full_name, email, role, is_active
+         FROM users
+         WHERE LOWER(email) = $1`,
+        [rawEmail]
+      );
+
+      if (volResult.rowCount > 0) {
+        volUser = volResult.rows[0];
+      } else {
+        if (!rawFullName) {
+          throw createHttpError(
+            404,
+            "No EventSphere account was found with that email address. Enter the volunteer's full name to create and assign their account."
+          );
+        }
+        if (rawFullName.length < 2) {
+          throw createHttpError(
+            400,
+            "Volunteer full name must be at least 2 characters."
+          );
+        }
+        if (rawFullName.length > 120) {
+          throw createHttpError(
+            400,
+            "Volunteer full name must not exceed 120 characters."
+          );
+        }
+
+        let passwordToHash;
+        if (rawPassword) {
+          if (rawPassword.length < 8) {
+            throw createHttpError(
+              400,
+              "Initial password must be at least 8 characters."
+            );
+          }
+          if (Buffer.byteLength(rawPassword, "utf8") > 72) {
+            throw createHttpError(
+              400,
+              "Initial password must not exceed 72 bytes."
+            );
+          }
+          passwordToHash = rawPassword;
+        } else {
+          passwordToHash = crypto.randomBytes(32).toString("base64url");
+          requiresPasswordSetup = true;
+        }
+
+        const passwordHash = await bcrypt.hash(passwordToHash, getSaltRounds());
+        const createdUserRes = await client.query(
+          `INSERT INTO users (full_name, email, password_hash, role, is_active)
+           VALUES ($1, $2, $3, 'VOLUNTEER', TRUE)
+           RETURNING id, full_name, email, role, is_active`,
+          [rawFullName, rawEmail, passwordHash]
+        );
+        volUser = createdUserRes.rows[0];
+        accountCreated = true;
+      }
+    }
+
+    if (volUser.role !== "VOLUNTEER") {
+      throw createHttpError(
+        400,
+        `Only accounts with the VOLUNTEER role can be assigned to check-in. This account has role ${volUser.role}.`
+      );
+    }
+
+    if (!volUser.is_active) {
+      throw createHttpError(409, "This volunteer account is deactivated.");
+    }
+
+    const inserted = await client.query(
       `INSERT INTO event_volunteers (event_id, volunteer_id, assigned_by)
        VALUES ($1, $2, $3)
        RETURNING id, event_id, volunteer_id, assigned_at`,
       [eventId, volUser.id, user.id]
     );
+
+    await client.query("COMMIT");
+
     const row = inserted.rows[0];
     return {
       id: row.id,
       eventId: row.event_id,
+      eventTitle: eventRow.title,
       volunteerId: row.volunteer_id,
       fullName: volUser.full_name,
       email: volUser.email,
       isActive: volUser.is_active,
       assignedAt: row.assigned_at,
       assignedByName: user.fullName,
+      accountCreated,
+      requiresPasswordSetup,
     };
   } catch (error) {
+    await client.query("ROLLBACK");
     if (error?.code === "23505") {
       throw createHttpError(
         409,
@@ -277,6 +427,8 @@ const assignVolunteerToEvent = async (eventId, input = {}, user) => {
       );
     }
     throw error;
+  } finally {
+    client.release();
   }
 };
 
@@ -302,7 +454,7 @@ const removeVolunteerFromEvent = async (eventId, volunteerId, user) => {
     throw createHttpError(404, "Volunteer assignment not found.");
   }
 
-  return { eventId, volunteerId };
+  return { eventId, eventTitle: eventRow.title, volunteerId };
 };
 
 const buildCheckInErrorPayload = (code, message, extra = {}) => ({
@@ -1260,6 +1412,7 @@ export {
   isVolunteerAssignedToEvent,
   getAssignedEventsForVolunteer,
   listEventVolunteers,
+  listAvailableVolunteersForEvent,
   assignVolunteerToEvent,
   removeVolunteerFromEvent,
   checkInByQrToken,

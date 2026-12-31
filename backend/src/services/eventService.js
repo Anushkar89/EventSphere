@@ -49,6 +49,7 @@ const toEventResponse = (row) => {
     capacity: row.capacity,
     registeredCount,
     waitlistCount,
+    volunteerCount: Number(row.volunteer_count || 0),
     availableSeats: Math.max(0, row.capacity - registeredCount),
     registrationDeadline: row.registration_deadline || null,
     status: row.status,
@@ -187,7 +188,8 @@ const BASE_EVENT_SELECT = `
     e.created_at,
     e.updated_at,
     COALESCE(r.confirmed_count, 0) AS registered_count,
-    COALESCE(r.waitlist_count, 0) AS waitlist_count
+    COALESCE(r.waitlist_count, 0) AS waitlist_count,
+    COALESCE(v.volunteer_count, 0) AS volunteer_count
   FROM events e
   JOIN users u ON u.id = e.organizer_id
   LEFT JOIN (
@@ -198,6 +200,13 @@ const BASE_EVENT_SELECT = `
     FROM registrations
     GROUP BY event_id
   ) r ON r.event_id = e.id
+  LEFT JOIN (
+    SELECT
+      event_id,
+      COUNT(*)::int AS volunteer_count
+    FROM event_volunteers
+    GROUP BY event_id
+  ) v ON v.event_id = e.id
 `;
 
 const fetchRawEventById = async (db, eventId) => {
